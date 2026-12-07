@@ -38,7 +38,19 @@ export class WebDatabase implements DatabaseLike {
       if (row) Object.assign(row, { title: String(title), date: String(date), startTime: (startTime as string | null) ?? null, endTime: (endTime as string | null) ?? null, isAllDay: Number(isAllDay), category: String(category), location: (location as string | null) ?? null, memo: (memo as string | null) ?? null, budget: Number(budget), updatedAt: String(updatedAt) });
       this.persist(); return { lastInsertRowId: Number(id) };
     }
-    if (normalized.startsWith('DELETE FROM EVENTS')) { this.state.events = this.state.events.filter((item) => item.id !== Number(params[0])); this.persist(); return { lastInsertRowId: 0 }; }
+    if (normalized.startsWith('DELETE FROM EVENTS')) {
+      const id = Number(params[0]);
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const current = raw ? JSON.parse(raw) as StoredState : this.state;
+      const nextState: StoredState = {
+        ...current,
+        events: current.events.filter((item) => item.id !== id),
+        transactions: current.transactions.map((item) => item.eventId === id ? { ...item, eventId: null } : item),
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+      this.state = nextState;
+      return { lastInsertRowId: 0 };
+    }
     if (normalized.startsWith('INSERT INTO TODOS')) {
       const [title, dueDate, category, priority, memo, completed, createdAt, updatedAt] = params;
       const id = this.state.nextIds.todos++;
@@ -54,7 +66,6 @@ export class WebDatabase implements DatabaseLike {
       this.state.transactions.push({ id, type: type as 'income' | 'expense', amount: Number(amount), date: String(date), category: String(category), paymentMethod: (paymentMethod as string | null) ?? null, shopName: (shopName as string | null) ?? null, memo: (memo as string | null) ?? null, eventId: eventId === null ? null : Number(eventId), createdAt: String(createdAt), updatedAt: String(updatedAt) });
       this.persist(); return { lastInsertRowId: id };
     }
-    if (normalized.startsWith('UPDATE TRANSACTIONS SET EVENTID')) { const [eventId, oldEventId] = params; this.state.transactions.forEach((item) => { if (item.eventId === Number(oldEventId)) item.eventId = Number(eventId); }); this.persist(); return { lastInsertRowId: Number(eventId) }; }
     if (normalized.startsWith('UPDATE TRANSACTIONS')) { const [type, amount, date, category, paymentMethod, shopName, memo, eventId, updatedAt, id] = params; const row = this.state.transactions.find((item) => item.id === Number(id)); if (row) Object.assign(row, { type, amount: Number(amount), date: String(date), category: String(category), paymentMethod: (paymentMethod as string | null) ?? null, shopName: (shopName as string | null) ?? null, memo: (memo as string | null) ?? null, eventId: eventId === null ? null : Number(eventId), updatedAt: String(updatedAt) }); this.persist(); return { lastInsertRowId: Number(id) }; }
     if (normalized.startsWith('DELETE FROM TRANSACTIONS')) { this.state.transactions = this.state.transactions.filter((item) => item.id !== Number(params[0])); this.persist(); return { lastInsertRowId: 0 }; }
     if (normalized.startsWith('INSERT INTO SETTINGS')) { this.state.settings.monthlyBudget = String(params[0]); this.persist(); return { lastInsertRowId: 0 }; }

@@ -10,7 +10,7 @@ export function Screen({ children, scroll = true, contentStyle }: PropsWithChild
 }
 
 export function AppButton({ title, onPress, variant = 'primary', icon, disabled = false }: { title: string; onPress: () => void; variant?: 'primary' | 'secondary' | 'danger' | 'ghost'; icon?: string; disabled?: boolean }) {
-  return <Pressable onPress={onPress} disabled={disabled} style={({ pressed }) => [styles.button, styles[`button_${variant}`], pressed && styles.pressed, disabled && styles.disabled]}><Text style={[styles.buttonText, variant === 'secondary' && styles.secondaryText, variant === 'danger' && styles.dangerText, variant === 'ghost' && styles.ghostText]}>{icon ? `${icon}  ` : ''}{title}</Text></Pressable>;
+  return <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled} style={({ pressed }) => [styles.button, styles[`button_${variant}`], pressed && styles.pressed, disabled && styles.disabled]}><Text style={[styles.buttonText, variant === 'secondary' && styles.secondaryText, variant === 'danger' && styles.dangerText, variant === 'ghost' && styles.ghostText]}>{icon ? `${icon}  ` : ''}{title}</Text></Pressable>;
 }
 
 export function Field({ label, error, ...props }: TextInputProps & { label: string; error?: string }) {

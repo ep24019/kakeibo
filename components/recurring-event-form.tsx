@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { colors, eventCategories } from '@/constants/theme';
-import { saveEvent } from '@/lib/db';
+import { saveRecurringEvents } from '@/lib/db';
 import { parseDateKey, todayKey, toDateKey } from '@/lib/date';
 import { parseMoney } from '@/lib/format';
 import { useAppDatabase } from '@/lib/database-provider';
@@ -84,7 +84,7 @@ export function RecurringEventForm() {
         memo: memo.trim() || null,
         budget: parseMoney(budget),
       };
-      for (const date of targetDates) await saveEvent(db, { ...eventData, date });
+      await saveRecurringEvents(db, targetDates, eventData);
       router.replace('/calendar');
     } catch {
       setError('予定を一括登録できませんでした。');
