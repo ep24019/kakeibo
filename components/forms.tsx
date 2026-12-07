@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAppDatabase } from '@/lib/database-provider';
 import { eventCategories, expenseCategories, incomeCategories, paymentMethods, colors } from '@/constants/theme';
@@ -8,6 +8,8 @@ import { todayKey } from '@/lib/date';
 import { parseMoney } from '@/lib/format';
 import type { Event, Todo, Transaction, TransactionType } from '@/types/models';
 import { AppButton, ChoiceRow, DateSelector, Field, Header, MoneyInput, Screen, TimeSelector } from '@/components/ui';
+import { ReceiptScanner } from '@/components/receipt-scanner';
+import type { ReceiptFields } from '@/lib/receipt-fields';
 
 const isDateKey = (value: string) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -97,7 +99,45 @@ export function TransactionForm({ initial, initialType = 'expense', initialEvent
   };
 
   const categoryOptions = type === 'expense' ? expenseCategories : incomeCategories;
-  return <Screen><Header title={initial ? '収支を編集' : type === 'expense' ? '支出を追加' : '収入を追加'} subtitle="お金の動きを正確に記録" /><ChoiceRow label="種類" options={['支出', '収入']} value={type === 'expense' ? '支出' : '収入'} onChange={(value) => setType(value === '支出' ? 'expense' : 'income')} /><MoneyInput label="金額 *" value={amount} onChangeText={setAmount} /><DateSelector label="日付 *" value={date} onChange={(value) => setDate(value ?? '')} error={error && !isDateKey(date) ? error : undefined} /><ChoiceRow label="カテゴリ" options={categoryOptions} value={category} onChange={setCategory} />{type === 'expense' ? <><ChoiceRow label="支払い方法" options={paymentMethods} value={paymentMethod} onChange={setPaymentMethod} /><Field label="店名・サービス名" value={shopName} onChangeText={setShopName} placeholder="例：Amazon" /><View style={styles.choiceBlock}><Text style={styles.label}>関連予定</Text><Pressable onPress={() => setEventId(null)} style={[styles.eventSelect, eventId === null && styles.eventSelected]}><Text style={[styles.eventText, eventId === null && styles.eventSelectedText]}>関連なし</Text></Pressable>{events.slice(0, 30).map((event) => <Pressable key={event.id} onPress={() => setEventId(event.id)} style={[styles.eventSelect, eventId === event.id && styles.eventSelected]}><Text style={[styles.eventText, eventId === event.id && styles.eventSelectedText]}>{event.date}  {event.title}</Text></Pressable>)}</View></> : null}<Field label="メモ" value={memo} onChangeText={setMemo} placeholder="補足メモ" multiline numberOfLines={4} style={styles.multiline} /><AppButton title={saving ? '保存中…' : '保存する'} onPress={() => void submit()} disabled={saving} />{initial && onDelete ? <AppButton title="収支を削除" onPress={onDelete} variant="danger" /> : null}{error ? <Text style={styles.error}>{error}</Text> : null}</Screen>;
+  const applyReceipt = (fields: ReceiptFields) => {
+    if (fields.amount !== undefined) setAmount(String(fields.amount));
+    if (fields.date) setDate(fields.date);
+    if (fields.shopName) setShopName(fields.shopName);
+    setError('');
+  };
+
+  return (
+    <Screen>
+      <Header title={initial ? '収支を編集' : type === 'expense' ? '支出を追加' : '収入を追加'} subtitle="お金の動きを正確に記録" />
+      <ChoiceRow label="種類" options={['支出', '収入']} value={type === 'expense' ? '支出' : '収入'}
+        onChange={(value) => setType(value === '支出' ? 'expense' : 'income')} />
+      {!initial && type === 'expense' ? <ReceiptScanner onApply={applyReceipt} /> : null}
+      <MoneyInput label="金額 *" value={amount} onChangeText={setAmount} />
+      <DateSelector label="日付 *" value={date} onChange={(value) => setDate(value ?? '')} error={error && !isDateKey(date) ? error : undefined} />
+      <ChoiceRow label="カテゴリ" options={categoryOptions} value={category} onChange={setCategory} />
+      {type === 'expense' ? (
+        <>
+          <ChoiceRow label="支払い方法" options={paymentMethods} value={paymentMethod} onChange={setPaymentMethod} />
+          <Field label="店名・サービス名" value={shopName} onChangeText={setShopName} placeholder="例：Amazon" />
+          <View style={styles.choiceBlock}>
+            <Text style={styles.label}>関連予定</Text>
+            <Pressable onPress={() => setEventId(null)} style={[styles.eventSelect, eventId === null && styles.eventSelected]}>
+              <Text style={[styles.eventText, eventId === null && styles.eventSelectedText]}>関連なし</Text>
+            </Pressable>
+            {events.slice(0, 30).map((event) => (
+              <Pressable key={event.id} onPress={() => setEventId(event.id)} style={[styles.eventSelect, eventId === event.id && styles.eventSelected]}>
+                <Text style={[styles.eventText, eventId === event.id && styles.eventSelectedText]}>{event.date}  {event.title}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </>
+      ) : null}
+      <Field label="メモ" value={memo} onChangeText={setMemo} placeholder="補足メモ" multiline numberOfLines={4} style={styles.multiline} />
+      <AppButton title={saving ? '保存中…' : '保存する'} onPress={() => void submit()} disabled={saving} />
+      {initial && onDelete ? <AppButton title="収支を削除" onPress={onDelete} variant="danger" /> : null}
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+    </Screen>
+  );
 }
 
 const styles = StyleSheet.create({

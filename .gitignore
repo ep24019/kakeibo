@@ -1,6 +1,7 @@
 node_modules/
 .expo/
 dist/
+public/receipt-ocr/
 build/
 web-build/
 expo-export*/

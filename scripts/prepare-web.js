@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { copyOcrAssets } = require('./copy-ocr-assets');
 
 const indexPath = path.resolve(process.cwd(), 'dist', 'index.html');
 const html = fs.readFileSync(indexPath, 'utf8');
@@ -33,3 +34,5 @@ const withServiceWorker = withHead.includes("serviceWorker.register('/service-wo
 
 fs.writeFileSync(indexPath, withServiceWorker);
 console.log('PWA metadata and Service Worker registration added to dist/index.html');
+
+copyOcrAssets(path.dirname(indexPath));

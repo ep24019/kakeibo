@@ -2,12 +2,13 @@ import { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useAppDatabase } from '@/lib/database-provider';
-import { colors, categoryColors, shadow } from '@/constants/theme';
+import { colors, shadow } from '@/constants/theme';
 import { getEvents } from '@/lib/db';
 import { formatJapaneseMonth, monthDays, monthRange, parseDateKey, toDateKey, todayKey } from '@/lib/date';
 import type { Event } from '@/types/models';
-import { AppButton, Card, EmptyState, Header, Screen } from '@/components/ui';
+import { Card, EmptyState, Header, Screen } from '@/components/ui';
 import { EventCard } from '@/components/records';
+import { DayTimeline } from '@/components/day-timeline';
 
 export default function CalendarScreen() {
   const db = useAppDatabase();
@@ -16,6 +17,7 @@ export default function CalendarScreen() {
   const [selected, setSelected] = useState(todayKey());
   const [events, setEvents] = useState<Event[]>([]);
   const [error, setError] = useState('');
+  const [showTimeline, setShowTimeline] = useState(true);
 
   const load = useCallback(async () => {
     try {
@@ -56,7 +58,19 @@ export default function CalendarScreen() {
     </Card>
 
     <View style={styles.selectedHeader}><View><Text style={styles.selectedTitle}>{parseDateKey(selected).getMonth() + 1}月{parseDateKey(selected).getDate()}日の予定</Text><Text style={styles.selectedSubtitle}>{selectedEvents.length ? `${selectedEvents.length}件` : '予定はありません'}</Text></View><Pressable onPress={() => router.push(`/event/new?date=${selected}`)}><Text style={styles.link}>＋追加</Text></Pressable></View>
-    {selectedEvents.length ? selectedEvents.map((event) => <EventCard key={event.id} event={event} onPress={() => router.push(`/event/${event.id}`)} />) : <Card><EmptyState icon="◷" title="この日の予定はありません" body="予定を追加して一日の流れを整えましょう" action="予定を追加" onAction={() => router.push(`/event/new?date=${selected}`)} /></Card>}
+    {selectedEvents.length ? (
+      <>
+        <View style={styles.viewOptions} accessibilityLabel="予定の表示形式">
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: showTimeline }} onPress={() => setShowTimeline(true)}
+            style={[styles.viewOption, showTimeline && styles.selectedView]}><Text style={styles.viewLabel}>タイムライン</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: !showTimeline }} onPress={() => setShowTimeline(false)}
+            style={[styles.viewOption, !showTimeline && styles.selectedView]}><Text style={styles.viewLabel}>一覧</Text></Pressable>
+        </View>
+        {showTimeline
+          ? <DayTimeline events={selectedEvents} onOpen={(event) => router.push(`/event/${event.id}`)} />
+          : selectedEvents.map((event) => <EventCard key={event.id} event={event} onPress={() => router.push(`/event/${event.id}`)} />)}
+      </>
+    ) : <Card><EmptyState icon="◷" title="この日の予定はありません" body="予定を追加して一日の流れを整えましょう" action="予定を追加" onAction={() => router.push(`/event/new?date=${selected}`)} /></Card>}
   </Screen>;
 }
 
@@ -84,4 +98,8 @@ const styles = StyleSheet.create({
   selectedTitle: { fontSize: 18, fontWeight: '900', color: colors.ink },
   selectedSubtitle: { color: colors.muted, fontSize: 12, marginTop: 3 },
   link: { color: colors.primary, fontWeight: '800' },
+  viewOptions: { flexDirection: 'row', gap: 7, marginBottom: 10 },
+  viewOption: { minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 9, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
+  selectedView: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
+  viewLabel: { color: colors.navy, fontWeight: '700' },
 });
