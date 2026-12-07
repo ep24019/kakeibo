@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Card } from '@/components/ui';
 import { categoryColors, colors } from '@/constants/theme';
@@ -34,6 +35,20 @@ function placeEvents(events: TimedEvent[]) {
   return { placed, lanes: laneEnds.length };
 }
 
+function TimelineViewport({ lanes, children }: { lanes: number; children: ReactNode }) {
+  // A disabled ScrollView blocks its parent's touch scrolling on web.
+  if (lanes <= 2) return <View>{children}</View>;
+
+  return (
+    <>
+      <Text style={styles.hint}>重なった予定は横にスクロールして確認できます</Text>
+      <ScrollView horizontal contentContainerStyle={styles.scrollContent}>
+        {children}
+      </ScrollView>
+    </>
+  );
+}
+
 export function DayTimeline({ events, onOpen }: { events: Event[]; onOpen: (event: Event) => void }) {
   const untimed: Event[] = [];
   const timed: TimedEvent[] = [];
@@ -67,40 +82,37 @@ export function DayTimeline({ events, onOpen }: { events: Event[]; onOpen: (even
         );
       })}
       {lanes > 0 ? (
-        <>
-          {lanes > 2 ? <Text style={styles.hint}>重なった予定は横にスクロールして確認できます</Text> : null}
-          <ScrollView horizontal scrollEnabled={lanes > 2} contentContainerStyle={styles.scrollContent}>
-            <View style={[styles.grid, { minWidth: axisWidth + lanes * (lanes > 2 ? 104 : 90), height: gridHeight }]}>
-              {hours.map((hour) => (
-                <View key={hour} pointerEvents="none" style={[styles.hour, { top: (hour - startOfGrid) * minuteHeight }]}>
-                  <Text style={styles.hourLabel}>{displayHour(hour)}</Text>
-                  <View style={styles.line} />
-                </View>
-              ))}
-              <View style={styles.lanes} pointerEvents="box-none">
-                {placed.map(({ event, lane, start, end }) => {
-                  const color = categoryColors[event.category] ?? colors.primary;
-                  const time = end === null ? `${event.startTime}〜` : `${event.startTime}–${event.endTime}`;
-                  const durationHeight = end === null ? 8 : (end - start) * minuteHeight;
-                  return (
-                    <Pressable key={event.id} accessibilityRole="button" accessibilityLabel={`${time} ${event.title}`}
-                      onPress={() => onOpen(event)}
-                      style={[
-                        styles.block,
-                        { top: (start - startOfGrid) * minuteHeight, left: `${lane * 100 / lanes}%`, width: `${100 / lanes}%`, height: Math.max(minCardHeight, durationHeight) },
-                      ]}>
-                      <View style={[styles.blockBody, { backgroundColor: `${color}19` }]}>
-                        <View style={[styles.duration, { height: durationHeight, backgroundColor: color }]} />
-                        <Text style={styles.title} numberOfLines={1}>{event.title}</Text>
-                        <Text style={styles.time} numberOfLines={1}>{time}</Text>
-                      </View>
-                    </Pressable>
-                  );
-                })}
+        <TimelineViewport lanes={lanes}>
+          <View style={[styles.grid, { minWidth: axisWidth + lanes * (lanes > 2 ? 104 : 90), height: gridHeight }]}>
+            {hours.map((hour) => (
+              <View key={hour} pointerEvents="none" style={[styles.hour, { top: (hour - startOfGrid) * minuteHeight }]}>
+                <Text style={styles.hourLabel}>{displayHour(hour)}</Text>
+                <View style={styles.line} />
               </View>
+            ))}
+            <View style={styles.lanes} pointerEvents="box-none">
+              {placed.map(({ event, lane, start, end }) => {
+                const color = categoryColors[event.category] ?? colors.primary;
+                const time = end === null ? `${event.startTime}〜` : `${event.startTime}–${event.endTime}`;
+                const durationHeight = end === null ? 8 : (end - start) * minuteHeight;
+                return (
+                  <Pressable key={event.id} accessibilityRole="button" accessibilityLabel={`${time} ${event.title}`}
+                    onPress={() => onOpen(event)}
+                    style={[
+                      styles.block,
+                      { top: (start - startOfGrid) * minuteHeight, left: `${lane * 100 / lanes}%`, width: `${100 / lanes}%`, height: Math.max(minCardHeight, durationHeight) },
+                    ]}>
+                    <View style={[styles.blockBody, { backgroundColor: `${color}19` }]}>
+                      <View style={[styles.duration, { height: durationHeight, backgroundColor: color }]} />
+                      <Text style={styles.title} numberOfLines={1}>{event.title}</Text>
+                      <Text style={styles.time} numberOfLines={1}>{time}</Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
             </View>
-          </ScrollView>
-        </>
+          </View>
+        </TimelineViewport>
       ) : null}
     </Card>
   );
