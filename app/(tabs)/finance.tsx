@@ -1,23 +1,30 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useAppDatabase } from '@/lib/database-provider';
 import { colors } from '@/constants/theme';
 import { getMonthlySummary, getTransactions } from '@/lib/db';
 import { formatJapaneseMonth, formatShortDate, monthRange } from '@/lib/date';
 import { formatMoney } from '@/lib/format';
 import type { MonthlySummary, Transaction } from '@/types/models';
-import { Card, EmptyState, Header, SectionHeader, Screen, StatCard } from '@/components/ui';
+import { AppButton, Card, EmptyState, Header, SectionHeader, Screen, StatCard } from '@/components/ui';
 import { TransactionCard } from '@/components/records';
 import { useGmailRefresh } from '@/lib/gmail-sync';
 
 export default function FinanceScreen() {
   const db = useAppDatabase();
   const router = useRouter();
+  const { month: importedMonth } = useLocalSearchParams<{ month?: string }>();
   const [month, setMonth] = useState(new Date());
   const [summary, setSummary] = useState<MonthlySummary>({ income: 0, expense: 0 });
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [error, setError] = useState('');
+  useEffect(() => {
+    if (!importedMonth || !/^20\d{2}-(?:0[1-9]|1[0-2])$/.test(importedMonth)) return;
+    const [year, monthNumber] = importedMonth.split('-').map(Number);
+    setMonth(new Date(year, monthNumber - 1, 1));
+    router.setParams({ month: undefined });
+  }, [importedMonth, router]);
 
   const load = useCallback(async () => {
     try {
@@ -47,6 +54,7 @@ export default function FinanceScreen() {
     <Card style={styles.monthCard}><Pressable onPress={() => moveMonth(-1)}><Text style={styles.arrow}>‹</Text></Pressable><Text style={styles.monthTitle}>{formatJapaneseMonth(month)}</Text><Pressable onPress={() => moveMonth(1)}><Text style={styles.arrow}>›</Text></Pressable></Card>
     <View style={styles.statsRow}><StatCard label="収入" value={formatMoney(summary.income)} tone="positive" /><View style={styles.gap} /><StatCard label="支出" value={formatMoney(summary.expense)} tone="negative" /><View style={styles.gap} /><StatCard label="収支" value={formatMoney(summary.income - summary.expense)} tone={summary.income >= summary.expense ? 'positive' : 'negative'} /></View>
     <View style={styles.quickRow}><Pressable onPress={() => router.push('/transaction/new?type=income')} style={[styles.quick, { backgroundColor: colors.successSoft }]}><Text style={[styles.quickText, { color: colors.success }]}>＋ 収入</Text></Pressable><Pressable onPress={() => router.push('/transaction/new?type=expense')} style={[styles.quick, { backgroundColor: colors.dangerSoft }]}><Text style={[styles.quickText, { color: colors.danger }]}>－ 支出</Text></Pressable></View>
+    {Platform.OS === 'web' ? <AppButton title="PayPay CSV取り込み" onPress={() => router.push('/paypay-csv')} variant="secondary" /> : null}
     <SectionHeader title="履歴" action={Platform.OS === 'web' ? 'Gmail連携' : undefined} onAction={() => router.push('/gmail')} />
     {groups.length ? groups.map(([date, rows]) => <View key={date} style={styles.group}><Text style={styles.dateLabel}>{formatShortDate(date)}</Text>{rows.map((transaction) => <TransactionCard key={transaction.id} transaction={transaction} onPress={() => router.push(`/transaction/edit/${transaction.id}`)} />)}</View>) : <Card><EmptyState icon="￥" title="この月の記録はありません" body="収入や支出を記録してみましょう" action="支出を追加" onAction={() => router.push('/transaction/new?type=expense')} /></Card>}
   </Screen>;

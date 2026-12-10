@@ -39,7 +39,7 @@ export default function HomeScreen() {
   useGmailRefresh(load);
 
   const remaining = budget - summary.expense;
-  const usage = percentage(summary.expense, budget);
+  const usage = Math.max(0, percentage(summary.expense, budget));
 
   return <Screen>
     <Header title="おかえりなさい" subtitle={formatHeaderDate()} right={<Pressable onPress={() => router.push('/settings')} style={styles.settings}><Text style={styles.settingsIcon}>⚙</Text></Pressable>} />

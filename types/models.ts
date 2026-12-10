@@ -41,6 +41,7 @@ export type Transaction = {
   createdAt: string;
   updatedAt: string;
   eventTitle?: string | null;
+  isRefund?: boolean;
 };
 
 export type MonthlySummary = { income: number; expense: number };

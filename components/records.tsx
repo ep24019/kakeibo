@@ -14,8 +14,19 @@ export function TodoCard({ todo, onToggle, onPress }: { todo: Todo; onToggle: ()
 }
 
 export function TransactionCard({ transaction, onPress }: { transaction: Transaction; onPress?: () => void }) {
-  const income = transaction.type === 'income';
-  return <Card onPress={onPress} style={styles.recordCard}><View style={styles.row}><IconCircle icon={income ? '↗' : '↘'} color={income ? colors.success : colors.danger} /><View style={styles.flex}><Text style={styles.cardTitle}>{transaction.shopName || transaction.category}</Text><Text style={styles.muted}>{transaction.category}  ·  {formatShortDate(transaction.date)}{transaction.eventTitle ? `  ·  ${transaction.eventTitle}` : ''}</Text></View><Text style={[styles.amount, income ? styles.income : styles.expense]}>{formatSignedMoney(transaction.amount, transaction.type)}</Text></View></Card>;
+  const incoming = transaction.type === 'income' || transaction.isRefund;
+  return (
+    <Card onPress={onPress} style={styles.recordCard}>
+      <View style={styles.row}>
+        <IconCircle icon={incoming ? '↗' : '↘'} color={incoming ? colors.success : colors.danger} />
+        <View style={styles.flex}>
+          <Text style={styles.cardTitle}>{transaction.shopName || (transaction.isRefund ? '返金' : transaction.category)}</Text>
+          <Text style={styles.muted}>{transaction.isRefund ? '返金' : transaction.category}  ·  {formatShortDate(transaction.date)}{transaction.eventTitle ? `  ·  ${transaction.eventTitle}` : ''}</Text>
+        </View>
+        <Text style={[styles.amount, incoming ? styles.income : styles.expense]}>{formatSignedMoney(transaction.amount, incoming ? 'income' : 'expense')}</Text>
+      </View>
+    </Card>
+  );
 }
 
 const styles = StyleSheet.create({

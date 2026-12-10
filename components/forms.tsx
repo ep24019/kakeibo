@@ -77,6 +77,8 @@ export function TransactionForm({ initial, initialType = 'expense', initialEvent
   const db = useAppDatabase();
   const router = useRouter();
   const [type, setType] = useState<TransactionType>(initial?.type ?? initialType);
+  const refund = initial?.isRefund === true;
+  const keepsPayPayMerchant = initial?.paymentMethod === 'PayPay' && initial.type === 'income';
   const [amount, setAmount] = useState(initial?.amount ? String(initial.amount) : '');
   const [date, setDate] = useState(initial?.date ?? todayKey());
   const [category, setCategory] = useState(initial?.category ?? '食費');
@@ -95,7 +97,17 @@ export function TransactionForm({ initial, initialType = 'expense', initialEvent
   const submit = async () => {
     if (!amount || parseMoney(amount) <= 0) return setError('金額を入力してください');
     if (!isDateKey(date)) return setError('日付はYYYY-MM-DD形式で入力してください');
-    try { setSaving(true); setError(''); await saveTransaction(db, { type, amount: parseMoney(amount), date, category, paymentMethod: type === 'expense' ? paymentMethod : null, shopName: type === 'expense' ? shopName.trim() || null : null, memo: memo.trim() || null, eventId: type === 'expense' ? eventId : null }, initial?.id); router.replace('/finance'); } catch { setError('収支を保存できませんでした。'); } finally { setSaving(false); }
+    try {
+      setSaving(true);
+      setError('');
+      await saveTransaction(db, {
+        type, amount: parseMoney(amount), date, category,
+        paymentMethod: type === 'expense' || keepsPayPayMerchant ? paymentMethod : null,
+        shopName: type === 'expense' || keepsPayPayMerchant ? shopName.trim() || null : null,
+        memo: memo.trim() || null, eventId: type === 'expense' ? eventId : null,
+      }, initial?.id);
+      router.replace('/finance');
+    } catch { setError('収支を保存できませんでした。'); } finally { setSaving(false); }
   };
 
   const categoryOptions = type === 'expense' ? expenseCategories : incomeCategories;
@@ -109,8 +121,10 @@ export function TransactionForm({ initial, initialType = 'expense', initialEvent
   return (
     <Screen>
       <Header title={initial ? '収支を編集' : type === 'expense' ? '支出を追加' : '収入を追加'} subtitle="お金の動きを正確に記録" />
-      <ChoiceRow label="種類" options={['支出', '収入']} value={type === 'expense' ? '支出' : '収入'}
-        onChange={(value) => setType(value === '支出' ? 'expense' : 'income')} />
+      {refund ? <Text style={styles.label}>種類　返金（支出から差し引きます）</Text> : (
+        <ChoiceRow label="種類" options={['支出', '収入']} value={type === 'expense' ? '支出' : '収入'}
+          onChange={(value) => setType(value === '支出' ? 'expense' : 'income')} />
+      )}
       {!initial && type === 'expense' ? <ReceiptScanner onApply={applyReceipt} /> : null}
       <MoneyInput label="金額 *" value={amount} onChangeText={setAmount} />
       <DateSelector label="日付 *" value={date} onChange={(value) => setDate(value ?? '')} error={error && !isDateKey(date) ? error : undefined} />
@@ -132,6 +146,7 @@ export function TransactionForm({ initial, initialType = 'expense', initialEvent
           </View>
         </>
       ) : null}
+      {type === 'income' && keepsPayPayMerchant ? <Field label="取引先" value={shopName} onChangeText={setShopName} /> : null}
       <Field label="メモ" value={memo} onChangeText={setMemo} placeholder="補足メモ" multiline numberOfLines={4} style={styles.multiline} />
       <AppButton title={saving ? '保存中…' : '保存する'} onPress={() => void submit()} disabled={saving} />
       {initial && onDelete ? <AppButton title="収支を削除" onPress={onDelete} variant="danger" /> : null}

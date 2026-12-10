@@ -1,10 +1,15 @@
 import type { DatabaseLike, DatabaseResult } from '@/lib/database';
 import type { EmailExpense } from '@/lib/email-expense';
+import type { PayPayEntry } from '@/lib/paypay-csv';
+import type { Transaction } from '@/types/models';
 
 type StoredEvent = { id: number; title: string; date: string; startTime: string | null; endTime: string | null; isAllDay: number; category: string; location: string | null; memo: string | null; budget: number; createdAt: string; updatedAt: string };
 type StoredTodo = { id: number; title: string; dueDate: string | null; category: string | null; priority: string; memo: string | null; completed: number; createdAt: string; updatedAt: string };
-type StoredTransaction = { id: number; type: 'income' | 'expense'; amount: number; date: string; category: string; paymentMethod: string | null; shopName: string | null; memo: string | null; eventId: number | null; createdAt: string; updatedAt: string };
-type StoredState = { events: StoredEvent[]; todos: StoredTodo[]; transactions: StoredTransaction[]; settings: Record<string, string>; nextIds: { events: number; todos: number; transactions: number }; importedEmailIds?: Record<string, true> };
+type StoredTransaction = Omit<Transaction, 'eventTitle'>;
+type StoredState = { events: StoredEvent[]; todos: StoredTodo[]; transactions: StoredTransaction[]; settings: Record<string, string>; nextIds: { events: number; todos: number; transactions: number }; importedEmailIds?: Record<string, true>; importedPayPayIds?: Record<string, true> };
+type ImportSource = 'importedEmailIds' | 'importedPayPayIds';
+type ImportedTransaction = { sourceId: string; transaction: Omit<StoredTransaction, 'id' | 'createdAt' | 'updatedAt'> };
+const signedExpense = (entry: StoredTransaction) => entry.isRefund ? -entry.amount : entry.amount;
 
 const STORAGE_KEY = 'life-manager.web-db.v1';
 const freshState = (): StoredState => ({ events: [], todos: [], transactions: [], settings: {}, nextIds: { events: 1, todos: 1, transactions: 1 } });
@@ -35,35 +40,54 @@ export class WebDatabase implements DatabaseLike {
   }
 
   importEmailExpenses(expenses: EmailExpense[]) {
-    return this.withWriteLock(() => this.writeEmailExpenses(expenses));
+    return this.importTransactions('importedEmailIds', expenses.map(entry => ({
+      sourceId: entry.id,
+      transaction: {
+        type: 'expense', amount: entry.amount, date: entry.date, category: 'その他',
+        paymentMethod: 'デビットカード', shopName: entry.shopName,
+        memo: '三菱UFJ VISAデビットのメールから自動登録', eventId: null,
+      },
+    })));
   }
 
-  private writeEmailExpenses(expenses: EmailExpense[]) {
+  payPayImportedIds() {
     this.refresh();
-    const importedEmailIds = { ...this.state.importedEmailIds };
-    const next: StoredState = {
-      ...this.state,
-      transactions: [...this.state.transactions],
-      nextIds: { ...this.state.nextIds },
-      importedEmailIds,
-    };
-    const now = new Date().toISOString();
-    let imported = 0;
-    for (const entry of expenses) {
-      if (importedEmailIds[entry.id]) continue;
-      next.transactions.push({
-        id: next.nextIds.transactions++, type: 'expense', amount: entry.amount, date: entry.date,
-        category: 'その他', paymentMethod: 'デビットカード', shopName: entry.shopName,
-        memo: '三菱UFJ VISAデビットのメールから自動登録', eventId: null, createdAt: now, updatedAt: now,
-      });
-      importedEmailIds[entry.id] = true;
-      imported++;
-    }
-    if (imported) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      this.state = next;
-    }
-    return imported;
+    return new Set(Object.keys(this.state.importedPayPayIds ?? {}));
+  }
+
+  importPayPay(entries: PayPayEntry[]) {
+    return this.importTransactions('importedPayPayIds', entries.map(entry => ({
+      sourceId: entry.id,
+      transaction: {
+        type: entry.type, amount: entry.amount, date: entry.date, category: 'その他',
+        paymentMethod: 'PayPay', shopName: entry.shopName,
+        memo: `PayPay CSV · ${entry.description} · ${entry.dateTime}`, eventId: null,
+        ...(entry.refund ? { isRefund: true } : {}),
+      },
+    })));
+  }
+
+  private importTransactions(source: ImportSource, entries: ImportedTransaction[]) {
+    return this.withWriteLock(() => {
+      this.refresh();
+      const ids = { ...this.state[source] };
+      const transactions = [...this.state.transactions];
+      const nextIds = { ...this.state.nextIds };
+      const now = new Date().toISOString();
+      let imported = 0;
+      for (const { sourceId, transaction } of entries) {
+        if (Object.hasOwn(ids, sourceId)) continue;
+        transactions.push({ ...transaction, id: nextIds.transactions++, createdAt: now, updatedAt: now });
+        ids[sourceId] = true;
+        imported++;
+      }
+      if (imported) {
+        const next = { ...this.state, transactions, nextIds, [source]: ids };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        this.state = next;
+      }
+      return imported;
+    });
   }
 
   async execAsync(_sql: string) { return undefined; }
@@ -135,11 +159,11 @@ export class WebDatabase implements DatabaseLike {
     }
     if (normalized.includes('GROUP BY TYPE')) {
       const filtered = this.filterTransactions(params);
-      return (['income', 'expense'] as const).filter((type) => filtered.some((item) => item.type === type)).map((type) => ({ type, total: filtered.filter((item) => item.type === type).reduce((sum, item) => sum + item.amount, 0) })) as T[];
+      return (['income', 'expense'] as const).filter((type) => filtered.some((item) => item.type === type)).map((type) => ({ type, total: filtered.filter((item) => item.type === type).reduce((sum, item) => sum + signedExpense(item), 0) })) as T[];
     }
     if (normalized.includes('GROUP BY CATEGORY')) {
       const totals = new Map<string, number>();
-      this.filterTransactions(params).filter((item) => item.type === 'expense').forEach((item) => totals.set(item.category, (totals.get(item.category) ?? 0) + item.amount));
+      this.filterTransactions(params).filter((item) => item.type === 'expense').forEach((item) => totals.set(item.category, (totals.get(item.category) ?? 0) + signedExpense(item)));
       return [...totals.entries()].map(([category, total]) => ({ category, total })).sort((a, b) => b.total - a.total) as T[];
     }
     if (normalized.includes('FROM TRANSACTIONS')) {
@@ -157,7 +181,7 @@ export class WebDatabase implements DatabaseLike {
     const id = Number(params[0]);
     if (normalized.includes('FROM EVENTS') && normalized.includes('WHERE ID')) return (this.state.events.find((item) => item.id === id) as T | undefined) ?? null;
     if (normalized.includes('FROM TODOS') && normalized.includes('WHERE ID')) return (this.state.todos.find((item) => item.id === id) as T | undefined) ?? null;
-    if (normalized.includes('SUM(AMOUNT)') && normalized.includes('EVENTID')) return ({ total: this.state.transactions.filter((item) => item.eventId === id && item.type === 'expense').reduce((sum, item) => sum + item.amount, 0) } as T);
+    if (normalized.includes('SUM(AMOUNT)') && normalized.includes('EVENTID')) return ({ total: this.state.transactions.filter((item) => item.eventId === id && item.type === 'expense').reduce((sum, item) => sum + signedExpense(item), 0) } as T);
     if (normalized.includes('FROM TRANSACTIONS') && normalized.includes('WHERE T.ID')) { const item = this.state.transactions.find((row) => row.id === id); return item ? ({ ...item, eventTitle: this.state.events.find((event) => event.id === item.eventId)?.title ?? null } as T) : null; }
     if (normalized.includes('FROM SETTINGS')) return (this.state.settings.monthlyBudget ? { value: this.state.settings.monthlyBudget } as T : null);
     return null;
