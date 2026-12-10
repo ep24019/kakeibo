@@ -9,6 +9,7 @@ import { formatMoney, percentage } from '@/lib/format';
 import type { Event, MonthlySummary, Todo } from '@/types/models';
 import { Card, EmptyState, Header, SectionHeader, Screen, StatCard } from '@/components/ui';
 import { EventCard, TodoCard } from '@/components/records';
+import { useGmailRefresh } from '@/lib/gmail-sync';
 
 export default function HomeScreen() {
   const db = useAppDatabase();
@@ -35,6 +36,7 @@ export default function HomeScreen() {
   }, [db, today]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
+  useGmailRefresh(load);
 
   const remaining = budget - summary.expense;
   const usage = percentage(summary.expense, budget);

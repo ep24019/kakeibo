@@ -8,6 +8,7 @@ import { formatJapaneseMonth, monthRange } from '@/lib/date';
 import { formatMoney, percentage } from '@/lib/format';
 import type { CategoryTotal, MonthlySummary } from '@/types/models';
 import { Card, EmptyState, Header, SectionHeader, Screen } from '@/components/ui';
+import { useGmailRefresh } from '@/lib/gmail-sync';
 
 type MonthlyTotal = { label: string; total: number };
 
@@ -34,6 +35,7 @@ export default function AnalyticsScreen() {
   }, [db]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
+  useGmailRefresh(load);
   const maxCategory = Math.max(...categoryTotals.map((item) => item.total), 1);
   const maxMonth = Math.max(...monthlyTotals.map((item) => item.total), 1);
 

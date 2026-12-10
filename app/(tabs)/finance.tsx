@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useAppDatabase } from '@/lib/database-provider';
 import { colors } from '@/constants/theme';
@@ -9,6 +9,7 @@ import { formatMoney } from '@/lib/format';
 import type { MonthlySummary, Transaction } from '@/types/models';
 import { Card, EmptyState, Header, SectionHeader, Screen, StatCard } from '@/components/ui';
 import { TransactionCard } from '@/components/records';
+import { useGmailRefresh } from '@/lib/gmail-sync';
 
 export default function FinanceScreen() {
   const db = useAppDatabase();
@@ -31,6 +32,7 @@ export default function FinanceScreen() {
   }, [db, month]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
+  useGmailRefresh(load);
   const groups = useMemo(() => {
     const result: Record<string, Transaction[]> = {};
     transactions.forEach((transaction) => { (result[transaction.date] ??= []).push(transaction); });
@@ -45,7 +47,7 @@ export default function FinanceScreen() {
     <Card style={styles.monthCard}><Pressable onPress={() => moveMonth(-1)}><Text style={styles.arrow}>‹</Text></Pressable><Text style={styles.monthTitle}>{formatJapaneseMonth(month)}</Text><Pressable onPress={() => moveMonth(1)}><Text style={styles.arrow}>›</Text></Pressable></Card>
     <View style={styles.statsRow}><StatCard label="収入" value={formatMoney(summary.income)} tone="positive" /><View style={styles.gap} /><StatCard label="支出" value={formatMoney(summary.expense)} tone="negative" /><View style={styles.gap} /><StatCard label="収支" value={formatMoney(summary.income - summary.expense)} tone={summary.income >= summary.expense ? 'positive' : 'negative'} /></View>
     <View style={styles.quickRow}><Pressable onPress={() => router.push('/transaction/new?type=income')} style={[styles.quick, { backgroundColor: colors.successSoft }]}><Text style={[styles.quickText, { color: colors.success }]}>＋ 収入</Text></Pressable><Pressable onPress={() => router.push('/transaction/new?type=expense')} style={[styles.quick, { backgroundColor: colors.dangerSoft }]}><Text style={[styles.quickText, { color: colors.danger }]}>－ 支出</Text></Pressable></View>
-    <SectionHeader title="履歴" />
+    <SectionHeader title="履歴" action={Platform.OS === 'web' ? 'Gmail連携' : undefined} onAction={() => router.push('/gmail')} />
     {groups.length ? groups.map(([date, rows]) => <View key={date} style={styles.group}><Text style={styles.dateLabel}>{formatShortDate(date)}</Text>{rows.map((transaction) => <TransactionCard key={transaction.id} transaction={transaction} onPress={() => router.push(`/transaction/edit/${transaction.id}`)} />)}</View>) : <Card><EmptyState icon="￥" title="この月の記録はありません" body="収入や支出を記録してみましょう" action="支出を追加" onAction={() => router.push('/transaction/new?type=expense')} /></Card>}
   </Screen>;
 }

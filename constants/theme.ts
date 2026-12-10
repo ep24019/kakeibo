@@ -55,7 +55,7 @@ export const categoryColors: Record<string, string> = {
 export const eventCategories = ['大学', 'バイト', '就活', 'プライベート', '旅行', '支払い', 'その他'] as const;
 export const expenseCategories = ['食費', '外食', '日用品', '交通費', '娯楽', 'サブスク', '衣服', '美容', '医療', '旅行', 'その他'] as const;
 export const incomeCategories = ['給料', 'アルバイト', '臨時収入', 'その他'] as const;
-export const paymentMethods = ['現金', 'クレジットカード', 'PayPay', '楽天Pay', 'Suica', '銀行', 'その他'] as const;
+export const paymentMethods = ['現金', 'クレジットカード', 'デビットカード', 'PayPay', '楽天Pay', 'Suica', '銀行', 'その他'] as const;
 
 export type EventCategory = (typeof eventCategories)[number];
 export type ExpenseCategory = (typeof expenseCategories)[number];

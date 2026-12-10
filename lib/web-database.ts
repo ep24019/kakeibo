@@ -1,9 +1,10 @@
 import type { DatabaseLike, DatabaseResult } from '@/lib/database';
+import type { EmailExpense } from '@/lib/email-expense';
 
 type StoredEvent = { id: number; title: string; date: string; startTime: string | null; endTime: string | null; isAllDay: number; category: string; location: string | null; memo: string | null; budget: number; createdAt: string; updatedAt: string };
 type StoredTodo = { id: number; title: string; dueDate: string | null; category: string | null; priority: string; memo: string | null; completed: number; createdAt: string; updatedAt: string };
 type StoredTransaction = { id: number; type: 'income' | 'expense'; amount: number; date: string; category: string; paymentMethod: string | null; shopName: string | null; memo: string | null; eventId: number | null; createdAt: string; updatedAt: string };
-type StoredState = { events: StoredEvent[]; todos: StoredTodo[]; transactions: StoredTransaction[]; settings: Record<string, string>; nextIds: { events: number; todos: number; transactions: number } };
+type StoredState = { events: StoredEvent[]; todos: StoredTodo[]; transactions: StoredTransaction[]; settings: Record<string, string>; nextIds: { events: number; todos: number; transactions: number }; importedEmailIds?: Record<string, true> };
 
 const STORAGE_KEY = 'life-manager.web-db.v1';
 const freshState = (): StoredState => ({ events: [], todos: [], transactions: [], settings: {}, nextIds: { events: 1, todos: 1, transactions: 1 } });
@@ -19,12 +20,60 @@ export class WebDatabase implements DatabaseLike {
   }
 
   private persist() {
-    try { if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state)); } catch { /* localStorage is optional */ }
+    if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
+  }
+
+  private refresh() {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
+    if (raw) this.state = JSON.parse(raw) as StoredState;
+  }
+
+  private async withWriteLock<T>(operation: () => T) {
+    return typeof navigator !== 'undefined' && navigator.locks
+      ? navigator.locks.request(STORAGE_KEY, operation)
+      : operation();
+  }
+
+  importEmailExpenses(expenses: EmailExpense[]) {
+    return this.withWriteLock(() => this.writeEmailExpenses(expenses));
+  }
+
+  private writeEmailExpenses(expenses: EmailExpense[]) {
+    this.refresh();
+    const importedEmailIds = { ...this.state.importedEmailIds };
+    const next: StoredState = {
+      ...this.state,
+      transactions: [...this.state.transactions],
+      nextIds: { ...this.state.nextIds },
+      importedEmailIds,
+    };
+    const now = new Date().toISOString();
+    let imported = 0;
+    for (const entry of expenses) {
+      if (importedEmailIds[entry.id]) continue;
+      next.transactions.push({
+        id: next.nextIds.transactions++, type: 'expense', amount: entry.amount, date: entry.date,
+        category: 'その他', paymentMethod: 'デビットカード', shopName: entry.shopName,
+        memo: '三菱UFJ VISAデビットのメールから自動登録', eventId: null, createdAt: now, updatedAt: now,
+      });
+      importedEmailIds[entry.id] = true;
+      imported++;
+    }
+    if (imported) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      this.state = next;
+    }
+    return imported;
   }
 
   async execAsync(_sql: string) { return undefined; }
 
   async runAsync(sql: string, ...params: unknown[]): Promise<DatabaseResult> {
+    return this.withWriteLock(() => this.runStatement(sql, params));
+  }
+
+  private runStatement(sql: string, params: unknown[]): DatabaseResult {
+    this.refresh();
     const normalized = sql.replace(/\s+/g, ' ').trim().toUpperCase();
     if (normalized.startsWith('INSERT INTO EVENTS')) {
       const [title, date, startTime, endTime, isAllDay, category, location, memo, budget, createdAt, updatedAt] = params;
@@ -40,8 +89,7 @@ export class WebDatabase implements DatabaseLike {
     }
     if (normalized.startsWith('DELETE FROM EVENTS')) {
       const id = Number(params[0]);
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const current = raw ? JSON.parse(raw) as StoredState : this.state;
+      const current = this.state;
       const nextState: StoredState = {
         ...current,
         events: current.events.filter((item) => item.id !== id),
@@ -73,6 +121,7 @@ export class WebDatabase implements DatabaseLike {
   }
 
   async getAllAsync<T>(sql: string, ...params: unknown[]): Promise<T[]> {
+    this.refresh();
     const normalized = sql.replace(/\s+/g, ' ').trim().toUpperCase();
     if (normalized.includes('FROM EVENTS')) {
       const rows = params.length >= 2 ? this.state.events.filter((item) => item.date >= String(params[0]) && item.date <= String(params[1])) : [...this.state.events];
@@ -103,6 +152,7 @@ export class WebDatabase implements DatabaseLike {
   private filterTransactions(params: unknown[]) { return params.length >= 2 ? this.state.transactions.filter((item) => item.date >= String(params[0]) && item.date <= String(params[1])) : [...this.state.transactions]; }
 
   async getFirstAsync<T>(sql: string, ...params: unknown[]): Promise<T | null> {
+    this.refresh();
     const normalized = sql.replace(/\s+/g, ' ').trim().toUpperCase();
     const id = Number(params[0]);
     if (normalized.includes('FROM EVENTS') && normalized.includes('WHERE ID')) return (this.state.events.find((item) => item.id === id) as T | undefined) ?? null;

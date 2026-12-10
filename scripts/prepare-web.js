@@ -36,3 +36,9 @@ fs.writeFileSync(indexPath, withServiceWorker);
 console.log('PWA metadata and Service Worker registration added to dist/index.html');
 
 copyOcrAssets(path.dirname(indexPath));
+
+const setupFiles = path.join(path.dirname(indexPath), 'gmail-setup');
+fs.mkdirSync(setupFiles, { recursive: true });
+for (const [source, target] of [['Code.gs', 'Code.gs.txt'], ['appsscript.json', 'appsscript.json']]) {
+  fs.copyFileSync(path.join(__dirname, '..', 'gmail-bridge', source), path.join(setupFiles, target));
+}

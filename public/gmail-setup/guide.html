@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Gmail連携の設定 | 暮らしノート</title>
+  <style>
+    :root { color-scheme: light; background: #f7f8fa; color: #1c2430; font: 16px/1.7 system-ui, sans-serif; }
+    main { max-width: 42rem; margin: 0 auto; padding: 1.25rem; }
+    h1 { font-size: 1.65rem; line-height: 1.35; }
+    h2 { font-size: 1.1rem; }
+    li { padding-bottom: .65rem; }
+    a { color: #204fc4; }
+    code { background: #eaf0ff; padding: .12rem .3rem; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+<main>
+  <a href="/gmail">Gmail連携へ戻る</a>
+  <h1>三菱UFJ VISAデビットの通知を取り込む</h1>
+  <p>PCのブラウザでGoogle側の初回設定を行うと入力しやすくなります。接続キーとウェブアプリURLは、家計簿を使うスマホの「Gmail連携」画面に入力します。</p>
+  <ol>
+    <li>家計簿の「Gmail連携」で接続キーを生成します。キーは自分だけが使い、共有しないでください。</li>
+    <li>通知を受信するGoogleアカウントで <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener noreferrer">Apps Scriptの新規プロジェクト</a> を開きます。<a href="./Code.gs.txt" target="_blank" rel="noopener">連携コード</a>をコピーしてエディタの「コード.gs」に貼り付けます。先頭の <code>BANK_SENDER</code> の空の引用符内に、通知メールの実際の差出人アドレスを入れます。<code>PAIRING_KEY</code> には接続キーを入れます。</li>
+    <li>Apps Scriptの「プロジェクトの設定」で「appsscript.json マニフェスト ファイルをエディタで表示する」を有効にします。エディタの appsscript.json を <a href="./appsscript.json" target="_blank" rel="noopener">設定用マニフェスト</a> の内容に置き換え、保存します。</li>
+    <li>エディタ上部で <code>setup</code> を選び、「実行」を押します。Googleの確認画面で、対象のGmailアカウントと読み取り権限を確認して許可します。Gmailの権限はメールボックス全体の読み取りを許可するものです。スクリプトは設定した差出人で検索して、該当する通知だけを処理します。</li>
+    <li>「デプロイ」→「新しいデプロイ」→「ウェブアプリ」を選び、実行するユーザーを「自分」、アクセスできるユーザーをログイン不要の「全員」にしてデプロイします。URLは実行用の <code>/exec</code> で終わるものを使います。ウェブアプリは接続キーの一致を確認してから取引を返します。組織の設定でログイン不要の公開を選べない場合は、この方式を設定できません。</li>
+    <li>家計簿を使うスマホの「Gmail連携」でウェブアプリURLと同じ接続キーを入れ、「Gmailに接続」を押します。次に新しい通知が届いてから、「今すぐ同期」で確認できます。</li>
+  </ol>
+  <h2>取り込まれる内容</h2>
+  <p>設定してから受信した、指定の差出人でGmailの送信ドメイン認証を通った「ご利用」通知を、支出として取り込みます。取消・返金や形式の異なる通知は、メールを確認して手動で記録してください。利用日の記載がない場合は日本時間の受信日を使います。本文はGoogle側で処理し、金額・日付・利用先と照合用のIDだけが公開サイトのサーバーを経由して、この端末の家計簿に保存されます。</p>
+  <h2>停止する</h2>
+  <p>Apps Scriptで <code>stop</code> を実行すると、Google側の定期確認と接続キーでの応答が止まります。家計簿の「この端末の接続を解除」を押すと、この端末の連携設定が消えます。登録済みの支出は残ります。</p>
+</main>
+</body>
+</html>
