@@ -1,5 +1,5 @@
 import type Tesseract from 'tesseract.js';
-import { parseReceiptFields } from '@/lib/receipt-fields';
+import { bestReceiptAmount, parseReceiptFields, readYen, receiptAmounts, receiptLines } from '@/lib/receipt-fields';
 
 const assetPath = '/receipt-ocr/v6';
 type OcrWindow = Window & { Tesseract?: typeof Tesseract };
@@ -38,8 +38,10 @@ async function prepareImage(file: File) {
     const image = new Image();
     image.src = url;
     await image.decode();
-    // Cap the decoded image size for recognition on memory-constrained phones.
-    const scale = Math.min(1, 2800 / Math.max(image.naturalWidth, image.naturalHeight));
+    // Keep small print legible while bounding the memory used on phones.
+    const longSide = Math.max(image.naturalWidth, image.naturalHeight);
+    const shortSide = Math.min(image.naturalWidth, image.naturalHeight);
+    const scale = Math.min(3600 / longSide, 1800 / shortSide, Math.max(1, Math.min(2, 750 / longSide)));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
@@ -54,7 +56,51 @@ async function prepareImage(file: File) {
   }
 }
 
-export async function readReceipt(file: File, signal: AbortSignal, onProgress: (progress: number) => void) {
+function enhanceContrast(canvas: HTMLCanvasElement) {
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+  const rgba = pixels.data;
+  const histogram = new Uint32Array(256);
+  for (let i = 0; i < rgba.length; i += 4) {
+    const gray = Math.round(0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2]);
+    rgba[i] = gray;
+    histogram[gray]++;
+  }
+  const percentile = (fraction: number) => {
+    let seen = 0;
+    for (let gray = 0; gray < histogram.length; gray++) {
+      seen += histogram[gray];
+      if (seen >= rgba.length / 4 * fraction) return gray;
+    }
+    return 255;
+  };
+  const white = percentile(0.9);
+  const black = Math.min(percentile(0.008), white - 18);
+  for (let i = 0; i < rgba.length; i += 4) {
+    const gray = (rgba[i] - black) * 255 / (white - black);
+    rgba[i] = rgba[i + 1] = rgba[i + 2] = gray;
+  }
+  context.putImageData(pixels, 0, 0);
+}
+
+// Sparse OCR can split the label and price into separate blocks on the same row.
+function rebuildRows(blocks: Tesseract.Page['blocks']) {
+  const parts = blocks?.flatMap((block) => block.paragraphs.flatMap((paragraph) => paragraph.lines)) ?? [];
+  const sorted = parts.map(({ text, bbox }) => ({
+    text: text.trim(), x: bbox.x0, y: (bbox.y0 + bbox.y1) / 2, height: bbox.y1 - bbox.y0,
+  })).filter(({ text }) => text).sort((a, b) => a.y - b.y);
+  const rows: (typeof sorted)[] = [];
+  for (const part of sorted) {
+    const row = rows[rows.length - 1];
+    const first = row?.[0];
+    if (first && Math.abs(part.y - first.y) <= Math.max(part.height, first.height) * 0.38) row.push(part);
+    else rows.push([part]);
+  }
+  return rows.map((row) => row.sort((a, b) => a.x - b.x).map(({ text }) => text).join(' '));
+}
+
+export async function readReceipt(file: File, signal: AbortSignal, onProgress: (progress: number) => void, totalOnly = false) {
   let worker: Tesseract.Worker | undefined;
   let stopped = false;
   let rejectInterruption: (error: Error) => void = () => {};
@@ -82,10 +128,34 @@ export async function readReceipt(file: File, signal: AbortSignal, onProgress: (
       return {};
     }
     worker = ready;
-    await worker.setParameters({ tessedit_pageseg_mode: engine.PSM.AUTO });
-    const { data } = await worker.recognize(image);
-    if (!stopped && data.confidence < 35) return {};
-    return parseReceiptFields(data.text);
+    const scan = async (mode: Tesseract.PSM) => {
+      await ready.setParameters({ tessedit_pageseg_mode: mode });
+      return (await ready.recognize(image, { rotateAuto: true }, { text: true, blocks: true })).data;
+    };
+    const parse = (data: Tesseract.Page) => {
+      const rows = rebuildRows(data.blocks);
+      const lines = receiptLines(data.text);
+      const candidates = [...receiptAmounts(lines), ...receiptAmounts(rows)];
+      // With a close-up, accept an isolated amount only when it is the sole text line.
+      if (totalOnly && lines.length === 1 && !candidates.length) {
+        const amount = readYen(lines[0]);
+        if (amount !== undefined && data.confidence >= 50) candidates.push({ amount, score: 1 });
+      }
+      const { date, shopName } = parseReceiptFields(data.text);
+      return { candidates, date, shopName };
+    };
+
+    const initial = parse(await scan(engine.PSM.AUTO));
+    const amount = bestReceiptAmount(initial.candidates);
+    if (stopped || (amount !== undefined && !totalOnly)) return { amount, date: initial.date, shopName: initial.shopName };
+
+    enhanceContrast(image);
+    const retry = parse(await scan(totalOnly ? engine.PSM.SINGLE_LINE : engine.PSM.SPARSE_TEXT));
+    return {
+      amount: bestReceiptAmount([...initial.candidates, ...retry.candidates]),
+      date: totalOnly ? undefined : initial.date ?? retry.date,
+      shopName: totalOnly ? undefined : initial.shopName ?? retry.shopName,
+    };
   };
 
   try {

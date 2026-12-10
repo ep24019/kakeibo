@@ -4,39 +4,69 @@ export type ReceiptFields = {
   shopName?: string;
 };
 
-const productOrSubtotal = /小計|税抜|外税|内税|対象|割引|点数|値引|消費税|SUBTOTAL|SUB TOTAL/i;
-const tender = /お預|預り|お釣|釣銭|残高|ポイント|CHANGE|TENDER|CASH RECEIVED/i;
-const totals = [
-  /お支払(?:い)?(?:金額|合計)|ご請求(?:金額|額)|お買上(?:げ)?(?:合計|金額)|税込(?:合計|金額)|合計(?:金額)?\(?税込\)?|総合計|GRANDTOTAL|AMOUNTDUE/i,
-  /合計(?:金額)?|領収(?:金額|額)|TOTAL/i,
+const excluded = /小計|税抜|外税|内税|対象|非課税|割引|点数|値引|消費税|税率|税額|お預|預り|お釣|釣銭|残高|ポイント|入金|SUBTOTAL|CHANGE|TENDER|CASHRECEIVED|EXCL\.?TAX|TAXABLE/i;
+const totalLabels = [
+  /お?支払(?:い)?(?:総?合計(?:金額)?|金額|額)|ご?請求(?:総?合計(?:金額)?|金額|額)|お?買上(?:げ)?(?:総?合計(?:金額)?|金額)|税込(?:み)?(?:総?合計(?:金額)?|金額)|総合計(?:金額)?|GRANDTOTAL|AMOUNTDUE|TOTALDUE/i,
+  /合[計訂](?:金額)?(?:\(税込(?:み)?\)|税込(?:み)?)?|領収(?:金額|額)|TOTAL(?:\(INCL\.?TAX\))?/i,
 ];
 
-function yenOnLine(line: string) {
-  if (/%|税率|\d[:/.\-]\d|[−-]\s*(?:[¥\\]\s*)?\d|[¥\\]\s*[−-]\s*\d|(?:^|[^\d])T\d{13}/i.test(line)) return undefined;
-  const yen = line.match(/(?:[¥\\]\s*([\d,]+)|([\d,]+)\s*円|(?:JPY\s*)([\d,]+))/i);
-  const plain = line.match(/^[:\s]*([\d,]+)[\s*※]*$/);
-  const number = yen?.slice(1).find(Boolean) ?? plain?.[1];
-  if (!number || !/^(?:\d{1,9}|\d{1,3}(?:,\d{3}){1,2})$/.test(number)) return undefined;
-  const amount = Number(number.replace(/,/g, ''));
+export type ReceiptAmount = { amount: number; score: number };
+
+export function receiptLines(text: string) {
+  return text.normalize('NFKC').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+}
+
+export function totalLabel(line: string) {
+  const chars = Array.from(line.normalize('NFKC').replace(/^[*\s※・]+/, ''));
+  const compact = chars.filter((char) => !/\s/.test(char)).join('');
+  if (excluded.test(compact.split(/[:¥\\￥\d]/, 1)[0])) return undefined;
+  for (const [index, pattern] of totalLabels.entries()) {
+    const label = compact.match(pattern);
+    // Permit small decorations and receipt headings before the label.
+    if (!label || label.index === undefined || !/^[*※・(【\[]*$/.test(compact.slice(0, label.index))) continue;
+    let remaining = label.index + label[0].length;
+    const offset = chars.findIndex((char) => !/\s/.test(char) && remaining-- === 0);
+    const tail = (offset === -1 ? '' : chars.slice(offset).join('')).replace(/^[)】\]:：\s]+/, '');
+    if (excluded.test(tail.split(/[¥\\￥\d]/, 1)[0].replace(/\s/g, ''))) continue;
+    return { score: index === 0 ? 4 : 3, tail };
+  }
+  return undefined;
+}
+
+export function readYen(value: string) {
+  const line = value.normalize('NFKC').trim();
+  // The amount must begin this field. Anything following it must be a receipt annotation.
+  const match = line.match(/^(¥|\\|Y(?=\s*\d)|JPY)?\s*(\d+(?:(?:\s*[,.'’]\s*|\s+)\d+)*)\s*(円|JPY)?(?:\s*(?:[*※]+\s*|\.\s*[-−]\s*))*\s*(.*)$/i);
+  if (!match) return undefined;
+  const [, prefix, raw, suffix, annotation] = match;
+  if (annotation && !/^(?:\(?税込(?:み)?\)?|\(?(?:うち|内消費税|消費税|税額|対象|incl\.?\s*tax))/i.test(annotation)) return undefined;
+  const compact = raw.replace(/\s*([,.'’])\s*/g, '$1');
+  const validPlain = /^\d{1,9}$/.test(compact);
+  const validGrouped = /^\d{1,3}([,.'’\s])\d{3}(?:\1\d{3})?$/.test(compact);
+  if (!validPlain && !validGrouped) return undefined;
+  // A dot may be a decimal separator. Treat it as thousands punctuation only with a yen marker.
+  if (compact.includes('.') && !prefix && !suffix) return undefined;
+  const amount = Number(compact.replace(/\D/g, ''));
   return amount > 0 ? amount : undefined;
 }
 
-function findAmount(lines: string[]) {
-  for (const labelPattern of totals) {
-    const candidates = new Set<number>();
-    lines.forEach((line, index) => {
-      const compact = line.replace(/\s/g, '');
-      const label = compact.match(labelPattern);
-      if (!label || label.index === undefined || tender.test(compact) || productOrSubtotal.test(compact)) return;
-      const afterLabel = compact.slice(label.index + label[0].length);
-      const nextLine = lines[index + 1]?.replace(/\s/g, '') ?? '';
-      const amount = yenOnLine(afterLabel) ?? (/^[:：]?$/.test(afterLabel) ? yenOnLine(nextLine) : undefined);
-      if (amount !== undefined) candidates.add(amount);
-    });
-    if (candidates.size === 1) return [...candidates][0];
-    if (candidates.size > 1) return undefined;
-  }
-  return undefined;
+export function receiptAmounts(lines: string[]) {
+  const candidates: ReceiptAmount[] = [];
+  lines.forEach((line, index) => {
+    const label = totalLabel(line);
+    if (!label) return;
+    const inline = readYen(label.tail);
+    const nextLine = !label.tail && lines[index + 1] ? readYen(lines[index + 1]) : undefined;
+    const amount = inline ?? nextLine;
+    if (amount !== undefined) candidates.push({ amount, score: label.score * 3 + (inline !== undefined ? 2 : 0) });
+  });
+  return candidates;
+}
+
+export function bestReceiptAmount(candidates: ReceiptAmount[]) {
+  const max = Math.max(0, ...candidates.map(({ score }) => score));
+  const amounts = new Set(candidates.filter(({ score }) => score === max).map(({ amount }) => amount));
+  return amounts.size === 1 ? [...amounts][0] : undefined;
 }
 
 function findDate(lines: string[]) {
@@ -68,6 +98,6 @@ function findShop(lines: string[]) {
 }
 
 export function parseReceiptFields(text: string): ReceiptFields {
-  const lines = text.normalize('NFKC').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  return { amount: findAmount(lines), date: findDate(lines), shopName: findShop(lines) };
+  const lines = receiptLines(text);
+  return { amount: bestReceiptAmount(receiptAmounts(lines)), date: findDate(lines), shopName: findShop(lines) };
 }
